@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lector facial de video</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--mut:light-dark(#5d6170,#9a9db0);--line:light-dark(#e3e5ec,#262838);--acc:light-dark(#1d2bd8,#7d87ff);--soft:light-dark(#eef0fd,#171a33);--card:light-dark(#f7f8fb,#141626)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Spectral,Georgia,serif;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px);margin-bottom:.4em}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+p{max-width:68ch}.m{color:var(--mut);font-size:14px}
+button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:0 20px;border-radius:10px;border:0;background:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:36px 0 20px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;padding-bottom:36px}
+@media(max-width:860px){.lab{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#0b0c18;border-radius:16px;aspect-ratio:16/10;overflow:hidden;display:grid;place-items:center}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.drop{position:relative;z-index:2;text-align:center;color:#dfe2ff;padding:24px}
+.drop label{display:inline-grid;place-items:center;margin-top:14px}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.rec{position:absolute;top:14px;left:14px;z-index:3;background:#d8342b;color:#fff;font:600 15px Inter;padding:6px 12px;border-radius:20px;display:none}
+.rec.on{display:block;animation:bl 1s infinite}@keyframes bl{50%{opacity:.55}}
+select{font:16px Inter;min-height:44px;border-radius:10px;padding:0 10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.drop.over{outline:3px dashed #7d87ff;outline-offset:-14px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.side{display:grid;gap:14px;align-content:start}
+.big{background:var(--soft);border-radius:16px;padding:20px}
+.big b{display:block;font:600 clamp(40px,6vw,60px)/1 Spectral,serif;color:var(--acc)}
+.big span{font-size:14px;color:var(--mut)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+</style>
+<header class="w">
+  <h1>Lector facial de video</h1>
+  <p class="m">Graba unos segundos a la persona con la cámara y la herramienta lee su cara en vivo mientras grabas. Todo se procesa en tu navegador: nada se envía a ningún lado. Úsala solo con personas que hayan dado su permiso.</p>
+</header>
+<section class="w lab">
+  <div>
+    <div class="stage" id="stage">
+      <video id="vid" muted playsinline></video>
+      <canvas id="ov"></canvas>
+      <div class="rec" id="rec">● REC 0 s</div>
+      <div class="drop" id="drop">
+        <h3 style="font-size:26px">Mira a la cámara y presiona Grabar</h3>
+        <div class="m" style="color:#aab0e0">Cara de frente y con buena luz. Habla, reacciona, cuenta algo: entre más natural, mejor.</div>
+        <div class="ctl" style="justify-content:center"><button id="cam">Encender cámara</button><label class="btn ghost" for="file" style="background:transparent;border:1.5px solid #7d87ff;color:#dfe2ff">o subir un video</label></div>
+        <input type="file" id="file" accept="video/*">
+      </div>
+    </div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="ctl">
+      <button id="go" disabled>Grabar</button>
+      <select id="dur" aria-label="Duración"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="0">Hasta que pare</option></select>
+      <button id="again" class="ghost" disabled>Reiniciar</button>
+      <span class="m" id="status">Cargando modelos…</span>
+    </div>
+  </div>
+  <div class="side">
+    <div class="big"><span>Edad aparente</span><b id="age">—</b><span id="ageR">Rango estimado a lo largo del video</span></div>
+    <div class="row2">
+      <div class="big"><span>Ánimo predominante</span><b id="mood" style="font-size:30px;margin-top:6px">—</b><span id="moodP"></span></div>
+      <div class="big"><span>Tono emocional</span><b id="val" style="font-size:30px;margin-top:6px">—</b><span id="valT">de −100 a +100</span></div>
+    </div>
+    <div class="big"><span>Sensibilidad expresiva</span><b id="sens">—</b><span id="sensT">Qué tanto y qué tan seguido cambia su expresión</span></div>
+  </div>
+</section>
+
+<style>
+.band{background:var(--card);border-block:1px solid var(--line);padding:40px 0}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+@media(max-width:860px){.g2{grid-template-columns:minmax(0,1fr)}}
+.emo{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.emo .t{height:14px;background:var(--line);border-radius:7px;overflow:hidden}.emo .t i{display:block;height:100%;border-radius:7px}
+.emo span:last-child{text-align:end;font-variant-numeric:tabular-nums}
+#tl{width:100%;height:220px;display:block}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut)}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+</style>
+<section class="band" id="res">
+  <div class="w g2">
+    <div>
+      <h2>Estado de ánimo en el video</h2>
+      <p class="m" style="margin-top:0">Porcentaje del tiempo en que cada emoción fue la más visible en la cara.</p>
+      <div id="emos"><p class="m">Aparecerá cuando termines el análisis.</p></div>
+    </div>
+    <div>
+      <h2>Cómo cambió segundo a segundo</h2>
+      <svg id="tl" role="img" aria-label="Línea de tiempo de emociones"></svg>
+      <div class="leg" id="leg"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.sec{padding:44px 0}
+.dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:18px}
+.dim{border:1px solid var(--line);border-radius:14px;padding:18px}
+.dim h3{font-size:20px}.dim b{font:600 34px Spectral,serif;color:var(--acc)}
+.dim .t{height:8px;background:var(--line);border-radius:4px;margin:8px 0 10px;overflow:hidden}.dim .t i{display:block;height:100%;background:var(--acc)}
+.dim p{font-size:14px;color:var(--mut);margin:0}
+#read{font-size:18px;max-width:72ch;margin-top:22px;padding-left:16px;border-left:4px solid var(--acc)}
+</style>
+<section class="sec w">
+  <h2>Perfil de sensibilidad expresiva</h2>
+  <p class="m" style="margin-top:0">Cuatro medidas de lo que la cara mostró durante el video. Describen la expresión en este video, no el carácter de la persona.</p>
+  <div class="dims" id="dims"></div>
+  <p id="read"></p>
+</section>
+
+<style>
+.tipi{background:var(--soft);padding:44px 0}
+.q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 18px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+@media(max-width:700px){.q{grid-template-columns:minmax(0,1fr)}}
+.sc{display:flex;gap:4px}
+.sc input{position:absolute;opacity:0;width:1px;height:1px}
+.sc label{width:40px;height:44px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:15px}
+.sc input:checked+label{background:var(--acc);color:#fff;border-color:var(--acc)}
+.sc input:focus-visible+label{outline:3px solid var(--acc);outline-offset:2px}
+.b5{display:grid;gap:10px;margin-top:22px}
+.b5 .r{display:grid;grid-template-columns:10em minmax(0,1fr) 2.5em;gap:12px;align-items:center}
+.b5 .t{height:16px;background:var(--bg);border-radius:8px;overflow:hidden}.b5 .t i{display:block;height:100%;background:var(--acc);border-radius:8px}
+</style>
+<section class="tipi">
+  <div class="w">
+    <h2>Personalidad: aquí sí se puede medir</h2>
+    <p>Una cara en video no revela la personalidad; ningún sistema serio lo logra. Lo que sí funciona es preguntar. Este es un cuestionario corto de los cinco grandes rasgos (tipo TIPI, 10 preguntas). Que lo conteste la persona del video, pensando en cómo es normalmente.</p>
+    <p class="m">1 = muy en desacuerdo · 4 = neutral · 7 = muy de acuerdo. «Me veo como alguien…»</p>
+    <div id="qs"></div>
+    <div class="ctl"><button id="reset" class="ghost">Borrar respuestas</button><span class="m" id="qn"></span></div>
+    <div class="b5" id="b5"></div>
+  </div>
+</section>
+
+<footer class="w m" style="padding:28px 20px 40px">Edad y emociones son estimaciones de modelos de visión entrenados con rostros públicos; fallan más con mala luz, perfiles, lentes oscuros, barba abundante o personas poco representadas en los datos. Úsalas como referencia, nunca para decidir algo sobre alguien.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+const EM=[['happy','Alegría','#e8a317'],['neutral','Neutral','#9aa0b4'],['sad','Tristeza','#3b6fd8'],['angry','Enojo','#d8342b'],['surprised','Sorpresa','#9b4fd8'],['fearful','Miedo','#1f9d8a'],['disgusted','Desagrado','#6b8e23']];
+const vid=$('vid'),ov=$('ov'),ctx=ov.getContext('2d');
+let ready=false,data=[],busy=false,url=null,stream=null,mode='',stopAt=0,t0=0,stopReq=false;
+
+const MU='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model';
+async function boot(){
+  try{
+    await faceapi.tf.setBackend('webgl').catch(()=>faceapi.tf.setBackend('cpu'));
+    await faceapi.tf.ready();
+    await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(MU),faceapi.nets.ageGenderNet.loadFromUri(MU),faceapi.nets.faceExpressionNet.loadFromUri(MU)]);
+    ready=true;$('status').textContent='Listo. Enciende la cámara.';
+  }catch(e){$('status').textContent='No se pudieron cargar los modelos: '+e.message}
+}
+boot();
+
+function load(f){
+  if(!f||!f.type.startsWith('video'))return;
+  if(url)URL.revokeObjectURL(url);
+  stopCam();mode='file';url=URL.createObjectURL(f);vid.srcObject=null;vid.src=url;$('go').textContent='Analizar';$('drop').style.display='none';
+  vid.style.transform=ov.style.transform='';vid.onloadedmetadata=()=>{ov.width=vid.videoWidth;ov.height=vid.videoHeight;$('go').disabled=!ready;$('again').disabled=false;
+    $('status').textContent=`Video de ${vid.duration.toFixed(1)} s. Presiona Analizar.`;vid.currentTime=Math.min(.5,vid.duration/2)};
+}
+$('file').onchange=e=>load(e.target.files[0]);
+const st=$('stage');
+st.addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
+st.addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+st.addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');load(e.dataTransfer.files[0])});
+$('again').onclick=()=>{if(busy)return;stopCam();mode='';$('go').textContent='Grabar';vid.removeAttribute('src');vid.load();ctx.clearRect(0,0,ov.width,ov.height);$('drop').style.display='';$('file').value='';$('go').disabled=true;$('prog').style.width='0'};
+
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}vid.srcObject=null}
+$('cam').onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+  }catch(e){$('status').textContent='No se pudo abrir la cámara ('+(e.name||e.message)+'). Revisa el permiso del navegador, y que la página esté abierta en Chrome, Edge o Safari.';return}
+  mode='cam';vid.srcObject=stream;vid.style.transform=ov.style.transform='scaleX(-1)';await vid.play();
+  ov.width=vid.videoWidth;ov.height=vid.videoHeight;$('drop').style.display='none';$('go').textContent='Grabar';$('go').disabled=!ready;$('again').disabled=false;
+  $('status').textContent='Cámara lista. Encuadra la cara y presiona Grabar.';preview();
+};
+async function preview(){
+  while(mode==='cam'&&!busy&&stream){
+    const r=await faceapi.detectAllFaces(vid,opt()).withAgeAndGender().withFaceExpressions();
+    if(busy||mode!=='cam')break;ctx.clearRect(0,0,ov.width,ov.height);if(r.length)draw(big(r));
+    await new Promise(z=>setTimeout(z,180));
+  }
+}
+const big=r=>r.sort((a,b)=>b.detection.box.area-a.detection.box.area)[0];
+async function record(){
+  busy=true;stopReq=false;data=[];const lim=+$('dur').value;t0=performance.now();let miss=0;
+  $('go').textContent='Detener';$('go').disabled=false;$('rec').classList.add('on');
+  while(!stopReq){
+    const t=(performance.now()-t0)/1000;if(lim&&t>=lim)break;
+    const r=await faceapi.detectAllFaces(vid,opt()).withAgeAndGender().withFaceExpressions();
+    ctx.clearRect(0,0,ov.width,ov.height);
+    if(r.length){const f=big(r);data.push({t,age:f.age,ex:f.expressions});draw(f)}else miss++;
+    $('rec').textContent=`● REC ${Math.floor(t)} s`;$('prog').style.width=lim?(100*t/lim).toFixed(1)+'%':'100%';
+    $('status').textContent=`Grabando · ${data.length} lecturas de la cara`+(miss?` · ${miss} sin cara`:'');
+    await new Promise(z=>setTimeout(z,120));
+  }
+  $('rec').classList.remove('on');busy=false;$('go').textContent='Grabar de nuevo';$('prog').style.width='100%';
+  if(data.length<5){$('status').textContent='Casi no se vio la cara. Acércate, ponte de frente y con más luz.';preview();return}
+  $('status').textContent=`Listo: ${data.length} lecturas en ${data.at(-1).t.toFixed(0)} s`+(miss?` (${miss} sin cara visible)`:'');
+  report();preview();
+}
+const seek=t=>new Promise(r=>{const h=()=>{vid.removeEventListener('seeked',h);r()};vid.addEventListener('seeked',h);vid.currentTime=t});
+const opt=()=>new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.45});
+
+$('go').onclick=async()=>{
+  if(mode==='cam'){if(busy){stopReq=true;return}if(ready)record();return}
+  if(busy||!ready)return;busy=true;$('go').disabled=true;data=[];
+  const d=vid.duration,step=Math.max(.2,d/300);let miss=0;
+  for(let t=0;t<d;t+=step){
+    await seek(t);
+    const r=await faceapi.detectAllFaces(vid,opt()).withAgeAndGender().withFaceExpressions();
+    ctx.clearRect(0,0,ov.width,ov.height);
+    if(r.length){
+      const f=big(r);
+      data.push({t,age:f.age,ex:f.expressions});draw(f);
+    }else miss++;
+    $('prog').style.width=(100*t/d).toFixed(1)+'%';
+    $('status').textContent=`Analizando ${t.toFixed(1)} / ${d.toFixed(1)} s · ${data.length} cuadros con cara`;
+  }
+  $('prog').style.width='100%';busy=false;$('go').disabled=false;
+  if(data.length<5){$('status').textContent='Casi no se detectó una cara. Prueba con un video más de frente y con más luz.';return}
+  $('status').textContent=`Listo: ${data.length} cuadros analizados`+(miss?` (${miss} sin cara visible)`:'');
+  report();
+};
+
+function draw(f){
+  const mir=mode==='cam';
+  const b=f.detection.box,top=Object.entries(f.expressions).sort((a,b)=>b[1]-a[1])[0],e=EM.find(x=>x[0]==top[0]);
+  ctx.lineWidth=Math.max(2,ov.width/320);ctx.strokeStyle=e[2];ctx.strokeRect(b.x,b.y,b.width,b.height);
+  const fs=Math.max(14,ov.width/40);ctx.font=`600 ${fs}px Inter,sans-serif`;
+  const s=`${e[1]} · ~${Math.round(f.age)} años`,w=ctx.measureText(s).width+16;
+  const lx=mir?ov.width-b.x-b.width:b.x;ctx.save();if(mir){ctx.translate(ov.width,0);ctx.scale(-1,1)}ctx.fillStyle=e[2];ctx.fillRect(lx,Math.max(0,b.y-fs-12),w,fs+12);ctx.fillStyle='#fff';ctx.fillText(s,lx+8,Math.max(fs+2,b.y-8));ctx.restore();
+}
+
+const q=(a,p)=>{const s=[...a].sort((x,y)=>x-y),i=(s.length-1)*p,l=Math.floor(i);return s[l]+(s[Math.ceil(i)]-s[l])*(i-l)};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const clamp=x=>Math.max(0,Math.min(100,Math.round(x)));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+function report(){
+  const ages=data.map(d=>d.age);
+  $('age').textContent=Math.round(q(ages,.5));
+  $('ageR').textContent=`Probablemente entre ${Math.round(q(ages,.2))} y ${Math.round(q(ages,.8))} años`;
+  const dom={};EM.forEach(e=>dom[e[0]]=0);
+  data.forEach(d=>{const k=Object.entries(d.ex).sort((a,b)=>b[1]-a[1])[0][0];dom[k]++});
+  const pct=EM.map(e=>[...e,100*dom[e[0]]/data.length]).sort((a,b)=>b[3]-a[3]);
+  const emo=pct.find(p=>p[0]!=='neutral'&&p[3]>=8);
+  const lead=pct[0][0]==='neutral'&&emo?emo:pct[0];
+  $('mood').textContent=lead[1];$('moodP').textContent=pct[0][0]==='neutral'&&emo?`Fondo neutral (${Math.round(pct[0][3])}%), con ${lead[1].toLowerCase()} el ${Math.round(lead[3])}% del tiempo`:`${Math.round(lead[3])}% del tiempo`;
+  const vals=data.map(({ex:e})=>e.happy+.3*e.surprised-(e.sad+e.angry+e.fearful+e.disgusted));
+  const v=Math.round(100*mean(vals));$('val').textContent=(v>0?'+':'')+v;
+  $('valT').textContent=v>15?'Mayormente positivo':v<-15?'Mayormente negativo':'Más bien neutro';
+  $('emos').innerHTML=pct.map(p=>`<div class="emo"><span>${p[1]}</span><span class="t"><i style="width:${p[3]}%;background:${p[2]}"></i></span><span>${Math.round(p[3])}%</span></div>`).join('');
+
+  // perfil
+  const vec=d=>EM.map(e=>d.ex[e[0]]);
+  let ch=0;for(let i=1;i<data.length;i++){const a=vec(data[i-1]),b=vec(data[i]);ch+=a.reduce((s,x,j)=>s+Math.abs(x-b[j]),0)/2}
+  const dt=(data.at(-1).t-data[0].t)/Math.max(1,data.length-1)||.2;
+  const react=clamp(ch/Math.max(1,data.length-1)/Math.sqrt(dt/.25)*260);
+  const expr=clamp(100*(1-mean(data.map(d=>d.ex.neutral))));
+  const peaks=EM.filter(e=>e[0]!=='neutral'&&data.some(d=>d.ex[e[0]]>.35)).length;
+  const ent=-pct.filter(p=>p[3]>0).reduce((s,p)=>s+p[3]/100*Math.log(p[3]/100),0)/Math.log(EM.length);
+  const range=clamp(50*peaks/6+50*ent);
+  const sd=Math.sqrt(mean(vals.map(x=>(x-mean(vals))**2)));
+  const stab=clamp(100-sd*170);
+  const sens=clamp(.4*react+.35*expr+.25*range);
+  $('sens').textContent=sens;
+  $('sensT').textContent=sens>=66?'Alta: su cara reacciona y cambia mucho':sens>=36?'Media: reacciona con moderación':'Baja: expresión contenida y estable';
+  const D=[['Expresividad',expr,'Cuánto tiempo la cara se aleja de lo neutral.'],['Reactividad',react,'Qué tan rápido y seguido cambia de una emoción a otra.'],['Rango emocional',range,`Variedad de emociones que llegaron a mostrarse con claridad (${peaks} de 6).`],['Estabilidad',stab,'Qué tan constante se mantuvo el tono positivo o negativo.']];
+  $('dims').innerHTML=D.map(d=>`<div class="dim"><h3>${d[0]}</h3><b>${d[1]}</b><div class="t"><i style="width:${d[1]}%"></i></div><p>${d[2]}</p></div>`).join('');
+  const lv=x=>x>=66?'alta':x>=36?'media':'baja';
+  $('read').textContent=`En este video la persona aparenta unos ${Math.round(q(ages,.5))} años. Su expresión fue ${lead[1].toLowerCase()} la mayor parte del tiempo, con un tono ${v>15?'positivo':v<-15?'negativo':'neutro'}. Muestra expresividad ${lv(expr)}, reactividad ${lv(react)} y estabilidad ${lv(stab)}`+(sens>=66?': es alguien cuya cara deja ver lo que siente.':sens<36?': muestra poco hacia afuera, lo cual no significa que sienta poco.':'.')+' Ojo: una sola grabación depende mucho del contexto (si estaba nerviosa ante la cámara, si actuaba, la luz).';
+  drawTL();
+}
+
+function drawTL(){
+  const svg=$('tl'),W=svg.clientWidth,H=220,p=28;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(!data.length){svg.innerHTML='';return}
+  const t0=data[0].t,t1=data.at(-1).t||1,x=t=>p+(W-p-8)*(t-t0)/Math.max(.01,t1-t0),y=v=>H-p-(H-p-10)*v;
+  const k=Math.max(1,Math.round(data.length/60));
+  const sm=n=>data.map((d,i)=>{const s=data.slice(Math.max(0,i-k),i+k+1);return mean(s.map(z=>z.ex[n]))});
+  let g=`<line x1="${p}" x2="${W-8}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".25"/><line x1="${p}" x2="${W-8}" y1="${y(.5)}" y2="${y(.5)}" stroke="currentColor" opacity=".1"/>`;
+  g+=`<text x="${p}" y="${H-6}" font-size="12" fill="currentColor" opacity=".6">${t0.toFixed(0)} s</text><text x="${W-8}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">${t1.toFixed(0)} s</text>`;
+  EM.forEach(e=>{const s=sm(e[0]);if(Math.max(...s)<.08)return;
+    g+=`<path fill="none" stroke="${e[2]}" stroke-width="${e[0]=='neutral'?1.5:2.2}" ${e[0]=='neutral'?'stroke-dasharray="4 4"':''} d="${s.map((v,i)=>(i?'L':'M')+x(data[i].t).toFixed(1)+' '+y(v).toFixed(1)).join('')}"/>`});
+  svg.innerHTML=g;
+  $('leg').innerHTML=EM.map(e=>`<span><i style="background:${e[2]}"></i>${e[1]}</span>`).join('');
+}
+const ro=new ResizeObserver(drawTL);ro.observe($('tl'));
+
+// TIPI
+const QS=[['Extrovertido, entusiasta','E',0],['Crítico, peleonero','A',1],['Confiable, autodisciplinado','C',0],['Ansioso, fácil de alterar','S',1],['Abierto a experiencias nuevas, complejo','O',0],['Reservado, callado','E',1],['Comprensivo, cálido','A',0],['Desorganizado, descuidado','C',1],['Tranquilo, emocionalmente estable','S',0],['Convencional, poco creativo','O',1]];
+const B5={E:['Extroversión','Busca gente y estímulos; se energiza con otros.','Prefiere calma y grupos pequeños.'],A:['Amabilidad','Cooperativa, empática, confía en los demás.','Directa, escéptica, compite más.'],C:['Responsabilidad','Organizada, constante, cumple lo que promete.','Flexible, espontánea, menos estructurada.'],S:['Estabilidad emocional','Se mantiene serena bajo presión.','Siente las cosas con intensidad; se preocupa más.'],O:['Apertura','Curiosa, imaginativa, le gustan las ideas nuevas.','Práctica, prefiere lo conocido.']};
+$('qs').innerHTML=QS.map((x,i)=>`<div class="q"><span>${i+1}. ${x[0]}</span><div class="sc" role="radiogroup" aria-label="${esc(x[0])}">${[1,2,3,4,5,6,7].map(n=>`<input type="radio" name="q${i}" id="q${i}_${n}" value="${n}"><label for="q${i}_${n}">${n}</label>`).join('')}</div></div>`).join('');
+function tipi(){
+  const a=QS.map((_,i)=>+(document.querySelector(`input[name=q${i}]:checked`)?.value||0));
+  const n=a.filter(Boolean).length;$('qn').textContent=n<10?`${n} de 10 respondidas`:'Completo';
+  if(n<10){$('b5').innerHTML='';return}
+  const s={};QS.forEach((x,i)=>{const v=x[2]?8-a[i]:a[i];s[x[1]]=(s[x[1]]||0)+v/2});
+  $('b5').innerHTML='<h3 style="font-size:22px;margin-top:10px">Resultado</h3>'+Object.keys(B5).map(k=>{const v=s[k],p=Math.round((v-1)/6*100);return `<div class="r"><span><b>${B5[k][0]}</b></span><span class="t"><i style="width:${p}%"></i></span><span>${v.toFixed(1)}</span></div><div class="m" style="margin:-4px 0 4px">${v>=5?B5[k][1]:v<=3?B5[k][2]:'Término medio.'}</div>`}).join('');
+}
+document.addEventListener('change',e=>{if(e.target.name?.startsWith('q'))tipi()});
+$('reset').onclick=()=>{document.querySelectorAll('.sc input').forEach(i=>i.checked=false);tipi()};
+tipi();
+}
+</script>
+</body>
+</html>
